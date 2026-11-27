@@ -6,9 +6,46 @@ import {
 import { Users, Eye, Zap, Activity, Monitor, Globe, Clock, Crown, Bell } from 'lucide-react';
 import { DashboardData } from '../types';
 import { fetchCurrentPremiumChapas, fetchDashboardData } from '../services/supabaseClient';
-import { CampaignMetrics, fetchCampaignMetrics } from '../services/chatMonitor';
+import { CampaignMetrics, fetchCampaignMetrics, monitorRequest } from '../services/chatMonitor';
 
 const MADRID_TIME_ZONE = 'Europe/Madrid';
+
+function TrainingPlanHistory() {
+  const [rows, setRows] = useState<{ chapa: string; ts: string }[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [more, setMore] = useState(false);
+  const [error, setError] = useState('');
+  const load = async (append: boolean) => {
+    setBusy(true);
+    setError('');
+    try {
+      const batch = await monitorRequest('monitor_training_plan_history', { offset: append ? rows.length : 0 });
+      setRows(append ? [...rows, ...batch] : batch);
+      setMore(batch.length === 100);
+      setLoaded(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo cargar el historial');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <section className="rounded-lg border p-4" aria-label="Aperturas del Plan de Formación 2027">
+    <h2 className="font-semibold">Aperturas del Plan de Formación 2027</h2>
+    <button className="my-2 underline" type="button" disabled={busy} onClick={() => void load(false)}>
+      {busy ? 'Cargando…' : loaded ? 'Actualizar historial' : 'Ver aperturas'}
+    </button>
+    {error && <p role="alert">{error}</p>}
+    {loaded && !rows.length && <p>No hay aperturas registradas.</p>}
+    {!!rows.length && <div className="max-h-80 overflow-auto">
+      <table className="w-full text-left text-sm">
+        <thead><tr><th scope="col">Chapa</th><th scope="col">Fecha y hora</th></tr></thead>
+        <tbody>{rows.map((row, index) => <tr key={index}><td>{row.chapa}</td><td>{formatMadridDateTime(row.ts)}</td></tr>)}</tbody>
+      </table>
+    </div>}
+    {more && <button className="my-2 underline" type="button" disabled={busy} onClick={() => void load(true)}>Cargar más</button>}
+  </section>;
+}
 
 const parseSupabaseDate = (value: string) => {
   const normalized = String(value || '').trim();
@@ -207,6 +244,7 @@ export const Dashboard: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      <TrainingPlanHistory />
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
         <div>
           <h2 className="text-lg font-bold text-slate-800 dark:text-white flex items-center gap-2">
