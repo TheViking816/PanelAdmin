@@ -5,47 +5,9 @@ import {
 } from 'recharts';
 import { Users, Eye, Zap, Activity, Monitor, Globe, Clock, Crown, Bell } from 'lucide-react';
 import { DashboardData } from '../types';
-import { fetchCurrentPremiumChapas, fetchDashboardData } from '../services/supabaseClient';
-import { CampaignMetrics, fetchCampaignMetrics, monitorRequest } from '../services/chatMonitor';
+import { fetchDashboardData } from '../services/supabaseClient';
 
 const MADRID_TIME_ZONE = 'Europe/Madrid';
-
-function TrainingPlanHistory() {
-  const [rows, setRows] = useState<{ chapa: string; ts: string }[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  const [more, setMore] = useState(false);
-  const [error, setError] = useState('');
-  const load = async (append: boolean) => {
-    setBusy(true);
-    setError('');
-    try {
-      const batch = await monitorRequest('monitor_training_plan_history', { offset: append ? rows.length : 0 });
-      setRows(append ? [...rows, ...batch] : batch);
-      setMore(batch.length === 100);
-      setLoaded(true);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo cargar el historial');
-    } finally {
-      setBusy(false);
-    }
-  };
-  return <section className="rounded-lg border p-4" aria-label="Aperturas del Plan de Formación 2027">
-    <h2 className="font-semibold">Aperturas del Plan de Formación 2027</h2>
-    <button className="my-2 underline" type="button" disabled={busy} onClick={() => void load(false)}>
-      {busy ? 'Cargando…' : loaded ? 'Actualizar historial' : 'Ver aperturas'}
-    </button>
-    {error && <p role="alert">{error}</p>}
-    {loaded && !rows.length && <p>No hay aperturas registradas.</p>}
-    {!!rows.length && <div className="max-h-80 overflow-auto">
-      <table className="w-full text-left text-sm">
-        <thead><tr><th scope="col">Chapa</th><th scope="col">Fecha y hora</th></tr></thead>
-        <tbody>{rows.map((row, index) => <tr key={index}><td>{row.chapa}</td><td>{formatMadridDateTime(row.ts)}</td></tr>)}</tbody>
-      </table>
-    </div>}
-    {more && <button className="my-2 underline" type="button" disabled={busy} onClick={() => void load(true)}>Cargar más</button>}
-  </section>;
-}
 
 const parseSupabaseDate = (value: string) => {
   const normalized = String(value || '').trim();
@@ -134,9 +96,6 @@ const StatCard: React.FC<{ title: string; value: string | number; subtext?: stri
 
 export const Dashboard: React.FC = () => {
   const [data, setData] = useState<DashboardData | null>(null);
-  const [campaign, setCampaign] = useState<CampaignMetrics | null>(null);
-  const [premiumChapas, setPremiumChapas] = useState<Set<string>>(new Set());
-  const [campaignError, setCampaignError] = useState('');
   const [loading, setLoading] = useState(true);
   const [chapaQuery, setChapaQuery] = useState('');
   const [selectedPage, setSelectedPage] = useState('');
@@ -148,20 +107,7 @@ export const Dashboard: React.FC = () => {
 
   const loadData = async () => {
     setLoading(true);
-    const [dashboardResult, campaignResult, premiumResult] = await Promise.allSettled([
-      fetchDashboardData(), fetchCampaignMetrics(), fetchCurrentPremiumChapas()
-    ]);
-    const result = dashboardResult.status === 'fulfilled' ? dashboardResult.value : null;
-    if (result) {
-      setData(result);
-    }
-    if (campaignResult.status === 'fulfilled' && premiumResult.status === 'fulfilled') {
-      setCampaign(campaignResult.value);
-      setPremiumChapas(new Set(premiumResult.value));
-      setCampaignError('');
-    } else {
-      setCampaignError('No se pudo cargar el seguimiento de la campaña.');
-    }
+    setData(await fetchDashboardData());
     setLoading(false);
   };
 
@@ -236,15 +182,15 @@ export const Dashboard: React.FC = () => {
   const timelineResult = getTimelineEvents();
   const timelineEvents = timelineResult.events;
   const selectedPageLabel = selectedPage ? getPageLabel(selectedPage) : 'todas las pantallas';
-  const chatAccess = data?.boardAccess.find((board) => board.page === 'chats-privados');
-  const notificationsAccess = data?.boardAccess.find((board) => board.page === 'novedades');
-  const contractingAccess = data?.boardAccess.find((board) => board.page === 'contratacion-jornada');
-  const tarifasAccess = data?.boardAccess.find((board) => board.page === 'tarifas-bolsa');
-  const highlightedAccess = [chatAccess, notificationsAccess, contractingAccess, tarifasAccess].filter(Boolean) as NonNullable<typeof chatAccess>[];
+  const pageOptions = data ? [
+    ...data.boardAccess,
+    ...data.topPages
+      .filter((page) => !data.boardAccess.some((board) => board.page === page.name))
+      .map((page) => ({ page: page.name, label: page.name, visits: page.value }))
+  ].sort((a, b) => b.visits - a.visits) : [];
 
   return (
     <div className="space-y-6">
-      <TrainingPlanHistory />
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
         <div>
           <h2 className="text-lg font-bold text-slate-800 dark:text-white flex items-center gap-2">
@@ -271,15 +217,6 @@ export const Dashboard: React.FC = () => {
         <div className="p-8 text-center text-red-500">Error cargando datos.</div>
       ) : (
         <>
-          <Card title="Resultados de la prueba del Sueldómetro" className="min-w-0">
-            {campaign ? (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <StatCard title="Probaron Sueldómetro" value={campaign.visitors.length} subtext="Usuarios distintos" icon={<Eye size={22} />} color="bg-blue-600" />
-                <StatCard title="Siguen sin Premium" value={campaign.visitors.filter(row => !premiumChapas.has(String(row.chapa))).length} subtext="Lo probaron sin suscripción" icon={<Users size={22} />} color="bg-slate-600" />
-                <StatCard title="Altas tras probarlo" value={campaign.new_subscriptions.filter(row => row.visited_trial).length} subtext="Se suscribieron durante la prueba" icon={<Crown size={22} />} color="bg-amber-500" />
-              </div>
-            ) : <p className="text-sm text-slate-500">{campaignError || 'Sin datos de campaña.'}</p>}
-          </Card>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-6">
             <StatCard
               title="Usuarios Diferentes (24h)"
@@ -514,14 +451,9 @@ export const Dashboard: React.FC = () => {
                     aria-label="Filtrar por pantalla"
                   >
                     <option value="">Todas las pantallas</option>
-                    {data.boardAccess.map((board) => (
-                      <option key={board.page} value={board.page}>
-                        {board.label} ({board.visits})
-                      </option>
-                    ))}
-                    {data.topPages.filter((page) => !data.boardAccess.some((board) => board.page === page.name)).map((page) => (
-                      <option key={page.name} value={page.name}>
-                        {page.name} ({page.value})
+                    {pageOptions.map(({ page, label, visits }) => (
+                      <option key={page} value={page}>
+                        {label} ({visits})
                       </option>
                     ))}
                   </select>
@@ -546,39 +478,6 @@ export const Dashboard: React.FC = () => {
                 </div>
               }
             >
-              {highlightedAccess.length > 0 && (
-                <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {highlightedAccess.map((access) => (
-                    <button
-                      key={access.page}
-                      type="button"
-                      onClick={() => setSelectedPage(selectedPage === access.page ? '' : access.page)}
-                      aria-pressed={selectedPage === access.page}
-                      className={`min-h-[92px] w-full rounded-lg border px-4 py-3 text-left transition-colors ${
-                        selectedPage === access.page
-                          ? 'border-port-600 bg-port-50 ring-2 ring-port-100 dark:border-port-500 dark:bg-port-900/40 dark:ring-port-800'
-                          : 'border-slate-200 bg-slate-50 hover:border-port-300 hover:bg-white dark:border-slate-700 dark:bg-slate-700/40 dark:hover:border-port-500 dark:hover:bg-slate-700'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2 text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">
-                        {access.page === 'novedades' ? <Bell size={14} /> : access.page === 'contratacion-jornada' ? <Globe size={14} /> : <Monitor size={14} />}
-                        {access.label}
-                      </span>
-                      <span className="mt-2 flex items-end justify-between gap-3">
-                        <span className="text-2xl font-bold text-slate-800 dark:text-white">
-                          {access.uniqueUsers}
-                        </span>
-                        <span className="pb-0.5 text-xs text-slate-500 dark:text-slate-400">
-                          usuarios · {access.visits} visitas
-                        </span>
-                      </span>
-                      <span className="mt-1 block text-[10px] text-slate-400">
-                        {access.latestVisit ? `Último: ${formatMadridDateTime(access.latestVisit)}` : 'Sin accesos en las últimas 24h'}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
               {(chapaQuery.trim().length > 0 || selectedPage) && (
                 <div className="mb-4 text-xs text-slate-500 dark:text-slate-400">
                   {selectedPage
