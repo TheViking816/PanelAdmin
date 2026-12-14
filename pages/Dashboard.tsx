@@ -8,35 +8,35 @@ import { DashboardData } from '../types';
 import { fetchDashboardData } from '../services/supabaseClient';
 import { monitorRequest } from '../services/chatMonitor';
 
-function CpevNotice() {
-  const [rows, setRows] = useState<{chapa:string; cpev_open?:string; cpev_read?:string}[]>([]);
+function AvisosHistory() {
+  const [rows, setRows] = useState<{chapa:string; last:string; visits:number}[]>([]);
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState(false);
   async function load() {
     setBusy(true);
     try {
-      setRows(await monitorRequest('monitor_cpev_history'));
+      setRows(await monitorRequest('monitor_avisos_history'));
       setError(false);
     } catch { setError(true); }
     finally { setBusy(false); }
   }
   useEffect(() => { void load(); }, []);
   const filtered = rows.filter(row => String(row.chapa).includes(query.trim()));
-  return <Card title="Comunicado CPEV · 14/12/2026">
+  return <Card title="Accesos a Avisos">
     <div className="flex flex-wrap items-center gap-3 mb-3 text-sm">
-      <span>{rows.filter(r => r.cpev_open).length} chapas con apertura · {rows.filter(r => r.cpev_read).length} lecturas confirmadas</span>
+      <span>{rows.length} chapas · {rows.reduce((sum, row) => sum + row.visits, 0)} aperturas</span>
       <input className="border rounded p-2 bg-transparent" type="search" aria-label="Buscar chapa" placeholder="Buscar chapa" value={query} onChange={e => setQuery(e.target.value)} />
       <button type="button" className="underline" disabled={busy} onClick={load}>{busy ? 'Cargando…' : 'Actualizar'}</button>
     </div>
     {error ? <p role="alert">No se pudo consultar el historial.</p> :
       <div className="overflow-auto max-h-72">
         <table className="w-full text-left text-sm">
-          <thead><tr><th>Chapa</th><th>Última apertura</th><th>Confirmación</th></tr></thead>
+          <thead><tr><th>Chapa</th><th>Última apertura</th><th>Aperturas</th></tr></thead>
           <tbody>{filtered.map(row => <tr key={row.chapa} className="border-b">
             <td className="py-2">{row.chapa}</td>
-            <td>{row.cpev_open ? formatMadridDateTime(row.cpev_open) : 'Sin registro'}</td>
-            <td>{row.cpev_read ? formatMadridDateTime(row.cpev_read) : 'Sin confirmar'}</td>
+            <td>{formatMadridDateTime(row.last)}</td>
+            <td>{row.visits}</td>
           </tr>)}</tbody>
         </table>
         {!busy && !filtered.length && <p className="py-2">Sin resultados</p>}
@@ -228,7 +228,7 @@ export const Dashboard: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <CpevNotice />
+      <AvisosHistory />
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
         <div>
           <h2 className="text-lg font-bold text-slate-800 dark:text-white flex items-center gap-2">
