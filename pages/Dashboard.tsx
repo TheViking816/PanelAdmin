@@ -4,7 +4,6 @@ import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, Legend, Line
 } from 'recharts';
 import { Users, Eye, Zap, Activity, Monitor, Globe, Clock, Crown, Bell } from 'lucide-react';
-import { monitorRequest } from '../services/chatMonitor';
 import { DashboardData } from '../types';
 import { fetchDashboardData } from '../services/supabaseClient';
 
@@ -94,37 +93,6 @@ const StatCard: React.FC<{ title: string; value: string | number; subtext?: stri
     </div>
   </div>
 );
-
-type PremiumVisit = { chapa: string; seen: string | null; clicked: string | null };
-
-function PremiumVisits() {
-  const [rows, setRows] = useState<PremiumVisit[]>([]);
-  const [status, setStatus] = useState('Cargando…');
-  const reload = async () => {
-    setStatus('Cargando…');
-    try {
-      setRows(await monitorRequest('monitor_prima36447'));
-      setStatus('');
-    } catch { setStatus('No se pudieron cargar los clics.'); }
-  };
-  useEffect(() => { void reload(); }, []);
-  const stamp = (value: string | null) => value
-    ? new Date(value).toLocaleString('es-ES', { timeZone:'Europe/Madrid', dateStyle:'short', timeStyle:'short' }) : '—';
-  return <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:bg-slate-800 dark:border-slate-700 dark:text-white">
-    <div className="flex items-center justify-between gap-3">
-      <h3 className="font-bold">Sueldómetro · Parte 36447</h3>
-      <button className="text-sm font-semibold text-blue-600 dark:text-blue-300" onClick={reload}>Actualizar</button>
-    </div>
-    <p className="my-2 text-sm" role="status">{status || `${rows.filter(row => row.clicked).length} de ${rows.length} pulsaron el enlace · Hora de Madrid`}</p>
-    <table className="w-full text-left text-xs sm:text-sm">
-      <thead><tr><th>Chapa</th><th>Aviso mostrado</th><th>Primer clic</th></tr></thead>
-      <tbody>{rows.map(row => <tr key={row.chapa} className="border-t dark:border-slate-700">
-        <th className="py-2">{row.chapa}</th><td>{stamp(row.seen)}</td>
-        <td className={row.clicked ? 'font-semibold text-emerald-600 dark:text-emerald-400' : ''}>{stamp(row.clicked)}</td>
-      </tr>)}</tbody>
-    </table>
-  </section>;
-}
 
 export const Dashboard: React.FC = () => {
   const [data, setData] = useState<DashboardData | null>(null);
@@ -238,7 +206,6 @@ export const Dashboard: React.FC = () => {
         </div>
       </div>
 
-      <PremiumVisits />
       {loading ? (
         <div className="flex h-96 items-center justify-center">
           <div className="flex flex-col items-center gap-3">
